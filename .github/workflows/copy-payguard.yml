@@ -1,0 +1,102 @@
+name: copy-payguard
+on: workflow_dispatch
+permissions:
+  contents: write
+jobs:
+  copy:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: dev-affiliatedirga-tcs-payguard-minion
+      - name: Copy PayGuard files from public source repo
+        run: |
+          set -euo pipefail
+          git clone --depth 1 https://github.com/affiliatedirga-tcs/payguard-minion.git /tmp/src
+          mkdir -p apps/payguard-minion/tests apps/payguard-minion/docs/demo
+          for f in README.md LICENSE app.py dashboard.py gemini_proxy.py run_demo.py requirements.txt; do cp "/tmp/src/$f" "apps/payguard-minion/$f"; done
+          for f in test_policy.py test_quote_invoice.py test_dashboard_path.py; do cp "/tmp/src/tests/$f" "apps/payguard-minion/tests/$f"; done
+          cp /tmp/src/BUILDING_BLOCKS.md apps/payguard-minion/docs/BUILDING_BLOCKS_TESTED.md
+          if [ -f /tmp/src/demo/payguard-demo-animated.mp4 ]; then cp /tmp/src/demo/payguard-demo-animated.mp4 apps/payguard-minion/docs/demo/payguard-demo-animated.mp4; else cp /tmp/src/payguard-demo-animated.mp4 apps/payguard-minion/docs/demo/payguard-demo-animated.mp4; fi
+          python3 <<'PY'
+          import re, textwrap
+          from pathlib import Path
+          dest = Path('apps/payguard-minion')
+          src = Path('/tmp/src/BUILDING_BLOCKS.md').read_text()
+          m = re.search(r'^## What we learned.*?(?=^## |\Z)', src, re.M | re.S)
+          section = m.group(0).strip() if m else src.strip()
+          (dest / 'docs/WHAT_WE_LEARNED.md').write_text('# PayGuard Minion - What we learned\n\n' + section + '\n')
+          names = set()
+          for p in Path('/tmp/src').glob('*.py'):
+              t = p.read_text(errors='ignore')
+              names.update(re.findall(r"(?:environ\.get|getenv|environ\[)\s*\(?\s*['\"]([A-Z][A-Z0-9_]+)['\"]", t))
+          env = '# Copy to your local env file and fill in your own values. Never commit real secrets.\n' + ''.join(n + '=\n' for n in sorted(names))
+          (dest / '.env.example').write_text(env)
+          status = textwrap.dedent('''\
+              # Status
+
+              - Project: payguard-minion
+              - Category: apps
+              - Owner: @affiliatedirga-tcs
+              - Status: active
+              - Version: v0.1.0
+              - Last updated: 2026-12-16
+
+              ## Summary
+
+              PayGuard Minion is an OpenMinion agent that pays on Stellar testnet inside hard policy guardrails: destination allowlist, per-payment and daily limits, human approval for the write tool, and an append-only audit log. The model proposes; deterministic code disposes.
+
+              ## Current
+
+              - OpenMinion 0.1 SDK (openminion==0.1.25) with a real model-backed run.
+              - Guarded payments, remittance quote, path payment execution, USDC trustline setup, invoice verification, and a web dashboard.
+              - Proof on Stellar testnet: 1 XLM allowlisted payment (ledger 6224291); 50 XLM blocked; non-allowlist blocked; path payment 0.1 USDC for 0.0420992 XLM.
+              - Source: https://github.com/affiliatedirga-tcs/payguard-minion
+              - BUIDL: https://dorahacks.io/build/54315
+              - Demo: docs/demo/payguard-demo-animated.mp4
+
+              ## Known limitations
+
+              - Testnet only; not for mainnet funds.
+              - Policy limits and allowlist are configured locally by the operator.
+
+              ## Roadmap
+
+              - Harden policy configuration and dashboard UX based on reviewer feedback.
+              ''')
+          (dest / 'STATUS.md').write_text(status)
+          release = textwrap.dedent('''\
+              # Release history
+
+              ## v0.1.0 - 2026-12-16
+
+              Initial Cortensor Hackathon #5 submission: OpenMinion agent (openminion==0.1.25, MIT) that pays on Stellar testnet inside policy guardrails - destination allowlist, per-payment and daily limits, human approval for the write tool, append-only audit log - with remittance quotes, path payments, invoice verification, tests, and demo video at docs/demo/payguard-demo-animated.mp4.
+              ''')
+          (dest / 'RELEASE.md').write_text(release)
+          projects = textwrap.dedent('''\
+              projects:
+                - name: payguard-minion
+                  category: apps
+                  owner: "@affiliatedirga-tcs"
+                  collaborators: []
+                  status: active
+                  version: v0.1.0
+                  license: MIT
+                  path: apps/payguard-minion
+                  description: OpenMinion agent that pays on Stellar testnet inside hard policy guardrails (allowlist, limits, human approval, audit log).
+                  source: https://github.com/affiliatedirga-tcs/payguard-minion
+                  demo: docs/demo/payguard-demo-animated.mp4
+              ''')
+          (dest / 'PROJECTS.yml').write_text(projects)
+          print('env names:', sorted(names))
+          PY
+          test ! -e apps/payguard-minion/.env.testnet
+          test ! -e apps/payguard-minion/.allowlist
+          test ! -e apps/payguard-minion/audit-log.jsonl
+          find apps/payguard-minion -type f | sort
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add apps/payguard-minion
+          git status --short
+          git commit -m "feat(apps): add payguard-minion (v0.1.0, MIT, openminion==0.1.25)"
+          git push origin HEAD:dev-affiliatedirga-tcs-payguard-minion
